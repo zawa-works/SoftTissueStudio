@@ -10,6 +10,8 @@
 
 ページを開くとカメラが起動し、認識した手がシアンの半透明で表示されます。 [アプリのHTML](index.html)
 
+スマホを上下に振ると、端末の動きに合わせて胸部模型が揺れます。「端末の動きを有効にする」が表示されたら、タップしてモーションセンサーの利用を許可してください。
+
 HTMLは3Dモデルを内蔵しています。ビルドは不要です。手の認識用ライブラリとモデルをインターネットから読み込み、カメラ映像はブラウザ内で処理します。 [MediaPipe Hand Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker?tab=Web)
 
 ローカルでカメラを使う場合は、ChromeでHTMLを直接開くか、このフォルダ内で次のコマンドを実行してブラウザで `http://localhost:8000/` を開きます。 [ブラウザのカメラ利用条件](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia)
