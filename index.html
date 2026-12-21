@@ -12,7 +12,6 @@
   main { position: relative; width: 100%; height: 100%; height: 100dvh; }
   canvas { display: block; width: 100%; height: 100%; }
   .softness { position: absolute; inset: auto 0 0; margin: auto; width: min(320px, calc(100% - 52px)); padding: 0 0 max(20px, env(safe-area-inset-bottom)); }
-  .motion-permission { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); padding: 7px 12px; border: 1px solid #a2baff66; border-radius: 6px; background: #131a29db; color: inherit; font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
   .softness-header { display: flex; align-items: baseline; justify-content: space-between; padding: 0 1px; font-size: 13px; letter-spacing: .04em; }
   output { color: #babfda; font-size: 12px; font-variant-numeric: tabular-nums; }
   input { display: block; width: 100%; min-height: 30px; margin: 0; accent-color: #a2baff; cursor: pointer; }
@@ -27,7 +26,6 @@
   <video id="cameraVideo" autoplay muted playsinline hidden></video>
   <p class="message" id="cameraState" role="status">カメラを起動中…</p>
   <div class="softness">
-    <button class="motion-permission" id="motionPermission" type="button" hidden>端末の動きを有効にする</button>
     <div class="softness-header">
       <label for="softness">柔らかさ</label>
       <output id="softnessValue" for="softness">55%</output>
@@ -44,7 +42,6 @@
   const cameraState = document.querySelector('#cameraState');
   const softness = document.querySelector('#softness');
   const softnessValue = document.querySelector('#softnessValue');
-  const motionPermission = document.querySelector('#motionPermission');
   const controls = document.querySelector('.softness');
   const gl = canvas.getContext('webgl', { antialias: true, alpha: true });
   if (!gl) {
@@ -7417,10 +7414,6 @@ ITkgOR05ITkdOR45
   let lastTime = 0;
   let dirty = true;
   let cameraSession = null;
-  let gravity = null;
-  let motionSampleTime = -Infinity;
-  let motionInput = 0;
-  let verticalInertia = 0;
 
   function worldHandXY(hand, x, y) {
     return { x: hand.x + hand.sign * x * handWidthUnit,
@@ -7694,70 +7687,6 @@ ITkgOR05ITkdOR45
     core[axis] += core[velocity] * dt;
     skin[axis] += skin[velocity] * dt;
   }
-  function hasAcceleration(value) {
-    return value && Number.isFinite(value.x) && Number.isFinite(value.y) && Number.isFinite(value.z);
-  }
-
-  function readDeviceMotion(event) {
-    if (document.hidden) return;
-    const linear = event.acceleration;
-    const raw = event.accelerationIncludingGravity;
-    const hasLinear = hasAcceleration(linear);
-    if (!hasLinear && !hasAcceleration(raw)) return;
-    const now = performance.now();
-    const elapsed = now - motionSampleTime;
-    let vertical = hasLinear ? linear.y : 0;
-
-    if (hasAcceleration(raw)) {
-      // Estimate which way is up so moving vertically works at different phone angles.
-      const up = hasLinear ? { x: raw.x - linear.x, y: raw.y - linear.y, z: raw.z - linear.z } : raw;
-      if (!gravity || elapsed > 250) gravity = { x: up.x, y: up.y, z: up.z };
-      else {
-        const ease = 1 - Math.exp(-elapsed / 320);
-        gravity.x += (up.x - gravity.x) * ease;
-        gravity.y += (up.y - gravity.y) * ease;
-        gravity.z += (up.z - gravity.z) * ease;
-      }
-      const length = Math.hypot(gravity.x, gravity.y, gravity.z);
-      if (length > 1) {
-        const x = hasLinear ? linear.x : raw.x - gravity.x;
-        const y = hasLinear ? linear.y : raw.y - gravity.y;
-        const z = hasLinear ? linear.z : raw.z - gravity.z;
-        vertical = (x * gravity.x + y * gravity.y + z * gravity.z) / length;
-      }
-    }
-
-    motionSampleTime = now;
-    const strength = Math.max(0, Math.abs(vertical) - .28);
-    motionInput = Math.sign(vertical) * Math.min(strength * 3.2, 32);
-    if (motionInput && !frameId) requestFrame();
-  }
-
-  function enableDeviceMotion() {
-    const deviceMotion = window.DeviceMotionEvent;
-    if (!window.isSecureContext || !deviceMotion) return;
-    if (typeof deviceMotion.requestPermission !== 'function') {
-      window.addEventListener('devicemotion', readDeviceMotion);
-      return;
-    }
-    motionPermission.hidden = false;
-    motionPermission.addEventListener('click', async () => {
-      motionPermission.disabled = true;
-      try {
-        if (await deviceMotion.requestPermission() === 'granted') {
-          window.addEventListener('devicemotion', readDeviceMotion);
-          motionPermission.hidden = true;
-          return;
-        }
-      } catch (error) {
-        console.warn('Device motion permission failed.', error);
-      } finally {
-        motionPermission.disabled = false;
-      }
-      motionPermission.textContent = '端末の動きを許可して再試行';
-    });
-  }
-
   function step(dt, now) {
     const rigidity = 140 + stiffness * 4.1;
     const coupling = 95 + stiffness * 2.4;
@@ -7798,9 +7727,9 @@ ITkgOR05ITkdOR45
       const direction = totalStrength > .001 ? pressDirection / totalStrength : 0;
       tissueAxis(tissue, 'x', rigidity * 1.34, coupling * 1.16, damping, 0,
         active ? .035 * direction * grip : undefined, dt);
-      tissueAxis(tissue, 'y', rigidity * (side ? 1.06 : 1), coupling, damping, verticalInertia,
+      tissueAxis(tissue, 'y', rigidity * (side ? 1.06 : 1), coupling, damping, 0,
         active ? .075 * grip : undefined, dt);
-      tissueAxis(tissue, 'z', rigidity * 1.63, coupling * 1.32, damping, -.19 * verticalInertia,
+      tissueAxis(tissue, 'z', rigidity * 1.63, coupling * 1.32, damping, 0,
         active ? -.047 * grip : undefined, dt);
     });
   }
@@ -7952,12 +7881,9 @@ ITkgOR05ITkdOR45
     const dt = lastTime ? Math.min((now - lastTime) / 1000, .045) : 1 / 60;
     lastTime = now;
     if (cameraSession?.running) readCameraFrame(cameraSession, now);
-    const motionTarget = now - motionSampleTime < 130 ? motionInput : 0;
-    verticalInertia += (motionTarget - verticalInertia) * (1 - Math.exp(-dt * 34));
     for (let i = 0; i < 4; i++) step(dt / 4, now);
     const springEnergy = body => Math.hypot(body.x, body.y, body.z) + .05 * Math.hypot(body.vx, body.vy, body.vz);
-    const moving = motionTarget !== 0 || Math.abs(verticalInertia) > .025
-      || hands.some(hand => hand.grip > .001 || hand.visibility > .015)
+    const moving = hands.some(hand => hand.grip > .001 || hand.visibility > .015)
       || tissues.some(tissue => springEnergy(tissue.core) + springEnergy(tissue.skin) > .0007);
     if (dirty || moving) {
       hands.forEach(hand => { if (hand.grip > .001 || hand.visibility > .015) poseHand(hand); });
@@ -7980,7 +7906,6 @@ ITkgOR05ITkdOR45
   window.addEventListener('pageshow', event => { if (event.persisted) startCamera(); });
   new ResizeObserver(resize).observe(canvas);
   resize();
-  enableDeviceMotion();
   startCamera();
 })();
 </script>
